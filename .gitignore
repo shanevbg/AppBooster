@@ -1,5 +1,5 @@
-# Prerequisites
-*.d
+# Build directory
+build/
 
 # Compiled Object files
 *.slo
@@ -14,19 +14,15 @@
 # Linker files
 *.ilk
 
-# Debugger Files
+# Debug files
 *.pdb
+*.dwo
+*.d
 
-# Compiled Dynamic libraries
+# Compiled libraries
 *.so
 *.dylib
 *.dll
-
-# Fortran module files
-*.mod
-*.smod
-
-# Compiled Static libraries
 *.lai
 *.la
 *.a
@@ -37,5 +33,25 @@
 *.out
 *.app
 
-# debug information files
-*.dwo
+# IDE / Editor
+.vs/
+.vscode/
+*.suo
+*.user
+*.sln
+*.vcxproj*
+CMakeSettings.json
+.cache/
+
+# CMake generated
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Claude
+.claude/
