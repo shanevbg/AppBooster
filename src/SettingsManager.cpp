@@ -88,6 +88,51 @@ void SettingsManager::Save() {
     }
 }
 
+bool SettingsManager::ExportProfile(const std::filesystem::path& path) {
+    // Save current state first
+    Save();
+
+    // Copy settings file to export path
+    std::error_code ec;
+    std::filesystem::copy_file(m_settingsPath, path,
+        std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec) {
+        LOG_ERROR(L"Failed to export profile: %S", ec.message().c_str());
+        return false;
+    }
+    LOG_INFO(L"Profile exported to %s", path.c_str());
+    return true;
+}
+
+bool SettingsManager::ImportProfile(const std::filesystem::path& path) {
+    auto jOpt = JsonUtil::ReadJsonFromFile(path);
+    if (!jOpt) {
+        LOG_ERROR(L"Failed to read profile from %s", path.c_str());
+        return false;
+    }
+
+    // Validate it looks like an AppBooster settings file
+    const auto& j = *jOpt;
+    if (!j.contains("rules") || !j["rules"].is_array()) {
+        LOG_ERROR(L"Invalid profile file (missing rules array)");
+        return false;
+    }
+
+    // Copy to settings location and reload
+    std::error_code ec;
+    std::filesystem::create_directories(m_settingsPath.parent_path(), ec);
+    std::filesystem::copy_file(path, m_settingsPath,
+        std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec) {
+        LOG_ERROR(L"Failed to copy profile: %S", ec.message().c_str());
+        return false;
+    }
+
+    Load();
+    LOG_INFO(L"Profile imported from %s", path.c_str());
+    return true;
+}
+
 AppSettings& SettingsManager::GetSettings() {
     return m_settings;
 }

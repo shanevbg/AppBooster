@@ -17,6 +17,8 @@ A lightweight Windows application that automatically manages process priorities.
 - **Persistent settings** — Rules and preferences saved to `%APPDATA%\AppBooster\settings.json`.
 - **Activity log** — Recent enforcement actions displayed with timestamps, process names, and results. Sortable by any column.
 - **Bulk operations** — Select All / Deselect All buttons to quickly enable or disable all rules at once.
+- **Profile export/import** — Export your settings and rules to a JSON file, then import on another machine (e.g., Windows Sandbox) for quick setup.
+- **Responsive layout** — Button rows and panels dynamically size to fit the window width at any size or DPI.
 
 ## Priority Levels
 
@@ -42,7 +44,8 @@ A lightweight Windows application that automatically manages process priorities.
 5. Rules are evaluated top-to-bottom; use **Move Up** / **Move Down** to adjust order.
 6. Toggle individual rules on/off with checkboxes, or use **All On** / **All Off** for bulk changes.
 7. Click column headers on the process list or log to sort by that column.
-8. Right-click the tray icon to enable/disable monitoring globally.
+8. Use **Export** / **Import** to save or load profiles (settings + rules) for quick setup on other machines.
+9. Right-click the tray icon to enable/disable monitoring globally.
 
 ### Example Rules
 
@@ -83,7 +86,7 @@ cmake -B build -G "Visual Studio 17 2022"
 cmake --build build --config Release
 ```
 
-The executable will be at `build/Release/AppBooster.exe`.
+The executable will be at `build/Release/AppBooster.exe`. It uses static CRT linking, so the binary has zero external dependencies and runs on clean Windows installs (including Windows Sandbox).
 
 ## Configuration
 

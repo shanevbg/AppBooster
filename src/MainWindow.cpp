@@ -9,6 +9,7 @@
 
 #include <dwmapi.h>
 #include <uxtheme.h>
+#include <commdlg.h>
 #include <algorithm>
 #include <TlHelp32.h>
 #include <Psapi.h>
@@ -38,6 +39,8 @@ static constexpr int MW_STATUSBAR = 2020;
 
 static constexpr int MW_BTN_SELECT_ALL = 2022;
 static constexpr int MW_BTN_DESELECT_ALL = 2023;
+static constexpr int MW_BTN_EXPORT = 2024;
+static constexpr int MW_BTN_IMPORT = 2025;
 
 // Context menu IDs
 static constexpr int MW_CTX_RULE_BY_EXE = 2100;
@@ -297,6 +300,10 @@ void MainWindow::CreateControls() {
     int pollSec = sm ? sm->GetSettings().pollIntervalSeconds : 5;
     SendMessageW(m_hSpinPollSec, UDM_SETPOS32, 0, pollSec);
 
+    // ---- Export / Import buttons ----
+    m_hBtnExport = makeBtn(MW_BTN_EXPORT, L"Export");
+    m_hBtnImport = makeBtn(MW_BTN_IMPORT, L"Import");
+
     // ---- Log ListView ----
     m_hListLog = CreateWindowExW(
         WS_EX_CLIENTEDGE, WC_LISTVIEWW, nullptr,
@@ -371,26 +378,23 @@ static BOOL CALLBACK EnumWindowsForPid(HWND hwnd, LPARAM lParam) {
     return TRUE;
 }
 
-void MainWindow::PopulateProcessList() {
-    ListView_DeleteAllItems(m_hListProcesses);
-    m_processEntries.clear();
+static std::vector<MainWindow::ProcessEntry> EnumerateProcesses() {
+    std::vector<MainWindow::ProcessEntry> entries;
 
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return;
+    if (snap == INVALID_HANDLE_VALUE) return entries;
 
     PROCESSENTRY32W pe = {};
     pe.dwSize = sizeof(pe);
 
     if (Process32FirstW(snap, &pe)) {
         do {
-            // Skip system processes (PID 0, 4)
             if (pe.th32ProcessID <= 4) continue;
 
-            ProcessEntry entry;
+            MainWindow::ProcessEntry entry;
             entry.pid = pe.th32ProcessID;
             entry.exeName = pe.szExeFile;
 
-            // Get priority, path, and memory usage
             HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pe.th32ProcessID);
             if (hProc) {
                 entry.currentPriority = GetPriorityClass(hProc);
@@ -409,20 +413,27 @@ void MainWindow::PopulateProcessList() {
                 CloseHandle(hProc);
             }
 
-            // Get window title
             EnumWindowData ewData = { pe.th32ProcessID, L"" };
             EnumWindows(EnumWindowsForPid, (LPARAM)&ewData);
             entry.windowTitle = ewData.title;
 
-            m_processEntries.push_back(std::move(entry));
+            entries.push_back(std::move(entry));
         } while (Process32NextW(snap, &pe));
     }
     CloseHandle(snap);
+    return entries;
+}
 
-    // Apply current sort
+void MainWindow::PopulateProcessList() {
+    auto newEntries = EnumerateProcesses();
+
+    // Check if we can do an incremental update (same set of PIDs in same order after sort)
+    bool canUpdate = !m_processEntries.empty() && newEntries.size() == m_processEntries.size();
+
+    // Sort new entries with current sort settings
     bool asc = m_procSortAsc;
     int col = m_procSortCol;
-    std::sort(m_processEntries.begin(), m_processEntries.end(),
+    std::sort(newEntries.begin(), newEntries.end(),
         [col, asc](const ProcessEntry& a, const ProcessEntry& b) {
             int cmp = 0;
             switch (col) {
@@ -435,31 +446,66 @@ void MainWindow::PopulateProcessList() {
             return asc ? cmp < 0 : cmp > 0;
         });
 
-    // Populate ListView
-    for (int i = 0; i < (int)m_processEntries.size(); ++i) {
-        const auto& e = m_processEntries[i];
-
-        LVITEMW item = {};
-        item.mask = LVIF_TEXT;
-        item.iItem = i;
-        item.pszText = (LPWSTR)e.exeName.c_str();
-        ListView_InsertItem(m_hListProcesses, &item);
-
-        wchar_t pidStr[16];
-        _snwprintf_s(pidStr, _countof(pidStr), _TRUNCATE, L"%u", e.pid);
-        ListView_SetItemText(m_hListProcesses, i, 1, pidStr);
-
-        wchar_t memStr[32];
-        _snwprintf_s(memStr, _countof(memStr), _TRUNCATE, L"%llu MB", (unsigned long long)e.memoryMB);
-        ListView_SetItemText(m_hListProcesses, i, 2, memStr);
-
-        std::wstring prioStr = GetPriorityString(e.currentPriority);
-        ListView_SetItemText(m_hListProcesses, i, 3, (LPWSTR)prioStr.c_str());
-
-        ListView_SetItemText(m_hListProcesses, i, 4, (LPWSTR)e.windowTitle.c_str());
+    if (canUpdate) {
+        // Verify PIDs match after sort
+        for (size_t i = 0; i < newEntries.size(); ++i) {
+            if (newEntries[i].pid != m_processEntries[i].pid) {
+                canUpdate = false;
+                break;
+            }
+        }
     }
 
-    SetSortArrow(m_hListProcesses, m_procSortCol, m_procSortAsc);
+    if (canUpdate) {
+        // Incremental update: only update rows where data changed
+        for (int i = 0; i < (int)newEntries.size(); ++i) {
+            const auto& oldE = m_processEntries[i];
+            const auto& newE = newEntries[i];
+
+            if (oldE.currentPriority != newE.currentPriority) {
+                std::wstring prioStr = GetPriorityString(newE.currentPriority);
+                ListView_SetItemText(m_hListProcesses, i, 3, (LPWSTR)prioStr.c_str());
+            }
+            if (oldE.memoryMB != newE.memoryMB) {
+                wchar_t memStr[32];
+                _snwprintf_s(memStr, _countof(memStr), _TRUNCATE, L"%llu MB", (unsigned long long)newE.memoryMB);
+                ListView_SetItemText(m_hListProcesses, i, 2, memStr);
+            }
+            if (oldE.windowTitle != newE.windowTitle) {
+                ListView_SetItemText(m_hListProcesses, i, 4, (LPWSTR)newE.windowTitle.c_str());
+            }
+        }
+        m_processEntries = std::move(newEntries);
+    } else {
+        // Full repopulate: process list changed
+        m_processEntries = std::move(newEntries);
+        ListView_DeleteAllItems(m_hListProcesses);
+
+        for (int i = 0; i < (int)m_processEntries.size(); ++i) {
+            const auto& e = m_processEntries[i];
+
+            LVITEMW item = {};
+            item.mask = LVIF_TEXT;
+            item.iItem = i;
+            item.pszText = (LPWSTR)e.exeName.c_str();
+            ListView_InsertItem(m_hListProcesses, &item);
+
+            wchar_t pidStr[16];
+            _snwprintf_s(pidStr, _countof(pidStr), _TRUNCATE, L"%u", e.pid);
+            ListView_SetItemText(m_hListProcesses, i, 1, pidStr);
+
+            wchar_t memStr[32];
+            _snwprintf_s(memStr, _countof(memStr), _TRUNCATE, L"%llu MB", (unsigned long long)e.memoryMB);
+            ListView_SetItemText(m_hListProcesses, i, 2, memStr);
+
+            std::wstring prioStr = GetPriorityString(e.currentPriority);
+            ListView_SetItemText(m_hListProcesses, i, 3, (LPWSTR)prioStr.c_str());
+
+            ListView_SetItemText(m_hListProcesses, i, 4, (LPWSTR)e.windowTitle.c_str());
+        }
+
+        SetSortArrow(m_hListProcesses, m_procSortCol, m_procSortAsc);
+    }
 }
 
 void MainWindow::PopulateRulesList() {
@@ -655,6 +701,8 @@ void MainWindow::ApplyTheme() {
     invalidBtn(m_hBtnDeselectAll);
     invalidBtn(m_hBtnRefreshProcs);
     invalidBtn(m_hBtnCreateRule);
+    invalidBtn(m_hBtnExport);
+    invalidBtn(m_hBtnImport);
 
     // Invalidate labels
     if (m_hLabelTheme) InvalidateRect(m_hLabelTheme, nullptr, TRUE);
@@ -922,6 +970,8 @@ void MainWindow::OnCommand(WORD id, WORD code, HWND hCtl) {
             }
             break;
         }
+        case MW_BTN_EXPORT: DoExportProfile(); break;
+        case MW_BTN_IMPORT: DoImportProfile(); break;
     }
 
     // Poll interval change (from spin control notification)
@@ -1075,6 +1125,8 @@ void MainWindow::OnDpiChanged(UINT dpi, const RECT* pRect) {
     setFont(m_hChkSkipElevation);
     setFont(m_hLabelPollSec);
     setFont(m_hEditPollSec);
+    setFont(m_hBtnExport);
+    setFont(m_hBtnImport);
     setFont(m_hStatusBar);
 
     LayoutControls();
@@ -1252,6 +1304,72 @@ void MainWindow::DoMoveRuleDown() {
     App::Instance().GetSettingsManager()->Save();
     PopulateRulesList();
     ListView_SetItemState(m_hListRules, sel + 1, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+}
+
+// ---- Export / Import ----
+
+void MainWindow::DoExportProfile() {
+    wchar_t filePath[MAX_PATH] = L"AppBooster_profile.json";
+
+    OPENFILENAMEW ofn = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = m_hWnd;
+    ofn.lpstrFilter = L"JSON Files (*.json)\0*.json\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFile = filePath;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrDefExt = L"json";
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+    ofn.lpstrTitle = L"Export AppBooster Profile";
+
+    if (GetSaveFileNameW(&ofn)) {
+        auto* sm = App::Instance().GetSettingsManager();
+        if (sm && sm->ExportProfile(filePath)) {
+            MessageBoxW(m_hWnd, L"Profile exported successfully.", L"AppBooster", MB_OK | MB_ICONINFORMATION);
+        } else {
+            MessageBoxW(m_hWnd, L"Failed to export profile.", L"AppBooster", MB_OK | MB_ICONERROR);
+        }
+    }
+}
+
+void MainWindow::DoImportProfile() {
+    wchar_t filePath[MAX_PATH] = {};
+
+    OPENFILENAMEW ofn = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = m_hWnd;
+    ofn.lpstrFilter = L"JSON Files (*.json)\0*.json\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFile = filePath;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    ofn.lpstrTitle = L"Import AppBooster Profile";
+
+    if (GetOpenFileNameW(&ofn)) {
+        auto* sm = App::Instance().GetSettingsManager();
+        if (sm && sm->ImportProfile(filePath)) {
+            // Sync UI to imported settings
+            auto& s = sm->GetSettings();
+            SendMessageW(m_hChkStartMin, BM_SETCHECK, s.startMinimized ? BST_CHECKED : BST_UNCHECKED, 0);
+            SendMessageW(m_hChkNotifications, BM_SETCHECK, s.showNotifications ? BST_CHECKED : BST_UNCHECKED, 0);
+            SendMessageW(m_hChkCloseToTray, BM_SETCHECK, s.closeToTray ? BST_CHECKED : BST_UNCHECKED, 0);
+            SendMessageW(m_hChkSkipElevation, BM_SETCHECK, s.skipElevationCheck ? BST_CHECKED : BST_UNCHECKED, 0);
+            SendMessageW(m_hSpinPollSec, UDM_SETPOS32, 0, s.pollIntervalSeconds);
+            SendMessageW(m_hComboTheme, CB_SETCURSEL, s.themeMode, 0);
+            m_themeMode = static_cast<ThemeMode>(s.themeMode);
+
+            // Reload rules into RuleManager
+            auto* rm = App::Instance().GetRuleManager();
+            if (rm) rm->SetRules(s.rules);
+
+            ApplyTheme();
+            PopulateRulesList();
+            UpdateStatusBar();
+
+            MessageBoxW(m_hWnd, L"Profile imported successfully.", L"AppBooster", MB_OK | MB_ICONINFORMATION);
+        } else {
+            MessageBoxW(m_hWnd, L"Failed to import profile. Make sure it's a valid AppBooster settings file.",
+                L"AppBooster", MB_OK | MB_ICONERROR);
+        }
+    }
 }
 
 // ---- Rule Dialog ----
@@ -1645,23 +1763,29 @@ void MainWindow::LayoutControls() {
     int rightX = margin + leftPanelW + margin;
     MoveWindow(m_hListRules, rightX, y, rightPanelW, panelH, TRUE);
 
-    // Rule buttons below rules list
+    // Rule buttons below rules list - dynamically sized to fit panel
     int ruleBtnY = y + panelH + margin / 2;
+    int gap = DpiScale(4);
+    int groupGap = DpiScale(8);
+    // 5 main + 2 toggle buttons, 4 small gaps + 2 group gaps
+    int totalGapW = 4 * gap + 2 * groupGap;
+    int rBtnW = (rightPanelW - totalGapW) * 15 / 100;       // ~15% each for 5 main
+    int tBtnW = (rightPanelW - totalGapW - 5 * rBtnW) / 2;  // remainder split for 2 toggle
+
     int rbx = rightX;
-    MoveWindow(m_hBtnAdd, rbx, ruleBtnY, btnW, btnH, TRUE);
-    rbx += btnW + margin / 2;
-    MoveWindow(m_hBtnEdit, rbx, ruleBtnY, btnW, btnH, TRUE);
-    rbx += btnW + margin / 2;
-    MoveWindow(m_hBtnRemove, rbx, ruleBtnY, btnW, btnH, TRUE);
-    rbx += btnW + margin;
-    MoveWindow(m_hBtnMoveUp, rbx, ruleBtnY, btnW, btnH, TRUE);
-    rbx += btnW + margin / 2;
-    MoveWindow(m_hBtnMoveDown, rbx, ruleBtnY, btnW, btnH, TRUE);
-    rbx += btnW + margin;
-    int smallBtnW = DpiScale(55);
-    MoveWindow(m_hBtnSelectAll, rbx, ruleBtnY, smallBtnW, btnH, TRUE);
-    rbx += smallBtnW + margin / 2;
-    MoveWindow(m_hBtnDeselectAll, rbx, ruleBtnY, smallBtnW, btnH, TRUE);
+    MoveWindow(m_hBtnAdd, rbx, ruleBtnY, rBtnW, btnH, TRUE);
+    rbx += rBtnW + gap;
+    MoveWindow(m_hBtnEdit, rbx, ruleBtnY, rBtnW, btnH, TRUE);
+    rbx += rBtnW + gap;
+    MoveWindow(m_hBtnRemove, rbx, ruleBtnY, rBtnW, btnH, TRUE);
+    rbx += rBtnW + groupGap;
+    MoveWindow(m_hBtnMoveUp, rbx, ruleBtnY, rBtnW, btnH, TRUE);
+    rbx += rBtnW + gap;
+    MoveWindow(m_hBtnMoveDown, rbx, ruleBtnY, rBtnW, btnH, TRUE);
+    rbx += rBtnW + groupGap;
+    MoveWindow(m_hBtnSelectAll, rbx, ruleBtnY, tBtnW, btnH, TRUE);
+    rbx += tBtnW + gap;
+    MoveWindow(m_hBtnDeselectAll, rbx, ruleBtnY, tBtnW, btnH, TRUE);
 
     y = procBtnY + btnH + margin;
 
@@ -1688,6 +1812,11 @@ void MainWindow::LayoutControls() {
     rx += DpiScale(30);
     int editW = DpiScale(40);
     MoveWindow(m_hEditPollSec, rx, y, editW, DpiScale(20), TRUE);
+    rx += editW + margin * 2;
+    int expBtnW = DpiScale(65);
+    MoveWindow(m_hBtnExport, rx, y - DpiScale(2), expBtnW, DpiScale(22), TRUE);
+    rx += expBtnW + margin / 2;
+    MoveWindow(m_hBtnImport, rx, y - DpiScale(2), expBtnW, DpiScale(22), TRUE);
     y += chkH + margin;
 
     // Log ListView

@@ -65,6 +65,7 @@ target_link_libraries(AppBooster PRIVATE
     wbemuuid
     ole32
     oleaut32
+    comdlg32
 )
 
 set_target_properties(AppBooster PROPERTIES

@@ -22,6 +22,15 @@ public:
 
     enum class ThemeMode { Dark = 0, Light = 1, System = 2 };
 
+    struct ProcessEntry {
+        DWORD pid = 0;
+        std::wstring exeName;
+        std::wstring exePath;
+        std::wstring windowTitle;
+        DWORD currentPriority = 0;
+        SIZE_T memoryMB = 0;
+    };
+
 private:
     bool RegisterWindowClass();
     bool CreateMainWnd();
@@ -48,6 +57,8 @@ private:
     void DoRemoveRule();
     void DoMoveRuleUp();
     void DoMoveRuleDown();
+    void DoExportProfile();
+    void DoImportProfile();
 
     // Dialog
     static INT_PTR CALLBACK RuleDialogProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -93,6 +104,8 @@ private:
     HWND m_hChkRunAtStartup = nullptr;
     HWND m_hChkCloseToTray = nullptr;
     HWND m_hChkSkipElevation = nullptr;
+    HWND m_hBtnExport = nullptr;
+    HWND m_hBtnImport = nullptr;
     HWND m_hLabelPollSec = nullptr;
     HWND m_hEditPollSec = nullptr;
     HWND m_hSpinPollSec = nullptr;
@@ -131,15 +144,6 @@ private:
     void SortLogList(int col);
     void SetSortArrow(HWND hLV, int col, bool ascending);
 
-    // Cached process data
-    struct ProcessEntry {
-        DWORD pid = 0;
-        std::wstring exeName;
-        std::wstring exePath;
-        std::wstring windowTitle;
-        DWORD currentPriority = 0;
-        SIZE_T memoryMB = 0;
-    };
     std::vector<ProcessEntry> m_processEntries;
 
     static constexpr wchar_t WINDOW_CLASS[] = L"AppBoosterMainWindow";

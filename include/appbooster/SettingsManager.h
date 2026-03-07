@@ -26,6 +26,9 @@ public:
     void Load();
     void Save();
 
+    bool ExportProfile(const std::filesystem::path& path);
+    bool ImportProfile(const std::filesystem::path& path);
+
     AppSettings& GetSettings();
     const AppSettings& GetSettings() const;
 
