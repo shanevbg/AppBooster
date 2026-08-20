@@ -148,6 +148,7 @@ private:
     int SelectedRuleIndex() const;
     bool IsRulesNaturalOrder() const;
     void UpdateRuleButtonStates();
+    void SizeRulesColumns(int listWidth);
 
     // Sort state for log list
     int m_logSortCol = -1;

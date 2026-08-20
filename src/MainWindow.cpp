@@ -552,6 +552,26 @@ int MainWindow::SelectedRuleIndex() const {
     return (int)m_ruleRowToIndex[row];
 }
 
+// The "#" column is how the user returns to evaluation order, so every rules
+// column has to fit the panel without horizontal scrolling.
+void MainWindow::SizeRulesColumns(int listWidth) {
+    if (!m_hListRules) return;
+
+    int orderW = DpiScale(30);
+    int avail = listWidth - orderW - DpiScale(24);   // scrollbar + borders
+    if (avail < DpiScale(240)) avail = DpiScale(240);
+
+    // Rule Name, Match Type, Pattern, Priority, Status, Last Triggered
+    const int weights[6] = { 24, 14, 24, 15, 10, 13 };
+    int used = 0;
+    for (int i = 0; i < 6; ++i) {
+        int w = (i == 5) ? (avail - used) : (avail * weights[i] / 100);
+        ListView_SetColumnWidth(m_hListRules, i, w);
+        used += w;
+    }
+    ListView_SetColumnWidth(m_hListRules, 6, orderW);
+}
+
 void MainWindow::UpdateRuleButtonStates() {
     BOOL natural = IsRulesNaturalOrder() ? TRUE : FALSE;
     if (m_hBtnMoveUp) EnableWindow(m_hBtnMoveUp, natural);
@@ -1956,6 +1976,7 @@ void MainWindow::LayoutControls() {
     // ---- Right panel: Rules list ----
     int rightX = margin + leftPanelW + margin;
     MoveWindow(m_hListRules, rightX, y, rightPanelW, panelH, TRUE);
+    SizeRulesColumns(rightPanelW);
 
     // Rule buttons below rules list - dynamically sized to fit panel
     int ruleBtnY = y + panelH + margin / 2;
