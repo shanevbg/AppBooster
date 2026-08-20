@@ -239,9 +239,15 @@ LRESULT CALLBACK App::HiddenWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                     app->m_trayIcon->ShowBalloonNotification(L"AppBooster", notif);
                 }
 
+                // Persist the rule's last-triggered stamp and refresh the UI
+                if (action.success) {
+                    app->SaveRulesToSettings();
+                }
+
                 // Update main window if visible
                 if (app->m_mainWindow && app->m_mainWindow->IsVisible()) {
                     app->m_mainWindow->RefreshLog();
+                    if (action.success) app->m_mainWindow->RefreshRulesList();
                 }
             }
             return 0;
@@ -250,11 +256,20 @@ LRESULT CALLBACK App::HiddenWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         case WM_TIMER: {
             if (wParam == Constants::TIMER_POLL_ENFORCE) {
                 if (app && app->m_monitoringEnabled && app->m_priorityEnforcer) {
-                    app->m_priorityEnforcer->EnforceAll();
+                    auto actions = app->m_priorityEnforcer->EnforceAll();
+
+                    // Persist last-triggered stamps only when something changed
+                    if (!actions.empty()) {
+                        app->SaveRulesToSettings();
+                    }
 
                     // Update main window status if visible
                     if (app->m_mainWindow && app->m_mainWindow->IsVisible()) {
                         app->m_mainWindow->RefreshStatus();
+                        if (!actions.empty()) {
+                            app->m_mainWindow->RefreshLog();
+                            app->m_mainWindow->RefreshRulesList();
+                        }
                     }
                 }
             }

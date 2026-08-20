@@ -1,5 +1,6 @@
 #include "appbooster/PriorityEnforcer.h"
 #include "appbooster/RuleManager.h"
+#include "appbooster/ListSort.h"
 #include "appbooster/Log.h"
 
 #include <TlHelp32.h>
@@ -71,6 +72,12 @@ EnforcementAction PriorityEnforcer::EnforceProcess(DWORD pid) {
                 RuleManager::PriorityClassToString(action.oldPriority),
                 RuleManager::PriorityClassToString(targetPriority),
                 action.ruleName.c_str());
+
+            int matchedIndex = m_ruleManager->GetLastMatchedRuleIndex();
+            if (matchedIndex >= 0) {
+                m_ruleManager->MarkRuleTriggered(static_cast<size_t>(matchedIndex),
+                                                 action.timestamp);
+            }
         } else {
             LOG_WARN(L"Failed to set priority for %s (PID %u): error %u",
                 info.exeName.c_str(), pid, GetLastError());
@@ -198,10 +205,7 @@ std::vector<PriorityEnforcer::ProcessInfo> PriorityEnforcer::EnumerateAllProcess
 }
 
 std::wstring PriorityEnforcer::GetCurrentTimestamp() const {
-    time_t now = time(nullptr);
-    struct tm tm = {};
-    localtime_s(&tm, &now);
-    wchar_t buf[32];
-    wcsftime(buf, 32, L"%H:%M:%S", &tm);
-    return buf;
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    return ListSort::MakeTimestamp(st);
 }

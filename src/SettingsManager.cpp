@@ -46,6 +46,7 @@ void SettingsManager::Load() {
                 rule.matchPattern = JsonUtil::Utf8ToWide(rj.value("matchPattern", ""));
                 rule.priorityClass = rj.value("priorityClass", (int)NORMAL_PRIORITY_CLASS);
                 rule.enabled = rj.value("enabled", true);
+                rule.lastTriggered = JsonUtil::Utf8ToWide(rj.value("lastTriggered", ""));
                 m_settings.rules.push_back(std::move(rule));
             }
         }
@@ -76,6 +77,7 @@ void SettingsManager::Save() {
         rj["matchPattern"] = JsonUtil::WideToUtf8(rule.matchPattern);
         rj["priorityClass"] = (int)rule.priorityClass;
         rj["enabled"] = rule.enabled;
+        rj["lastTriggered"] = JsonUtil::WideToUtf8(rule.lastTriggered);
         j["rules"].push_back(std::move(rj));
     }
 

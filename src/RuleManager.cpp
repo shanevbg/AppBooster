@@ -39,8 +39,10 @@ DWORD RuleManager::EvaluateProcess(const std::wstring& exeName,
                                     const std::wstring& windowTitle,
                                     const std::wstring& exePath) const {
     m_lastMatchedRuleName.clear();
+    m_lastMatchedRuleIndex = -1;
 
-    for (const auto& rule : m_rules) {
+    for (size_t i = 0; i < m_rules.size(); ++i) {
+        const auto& rule = m_rules[i];
         if (!rule.enabled) continue;
 
         bool matched = false;
@@ -58,6 +60,7 @@ DWORD RuleManager::EvaluateProcess(const std::wstring& exeName,
 
         if (matched) {
             m_lastMatchedRuleName = rule.name;
+            m_lastMatchedRuleIndex = static_cast<int>(i);
             return rule.priorityClass;
         }
     }
@@ -66,6 +69,15 @@ DWORD RuleManager::EvaluateProcess(const std::wstring& exeName,
 
 std::wstring RuleManager::GetLastMatchedRuleName() const {
     return m_lastMatchedRuleName;
+}
+
+int RuleManager::GetLastMatchedRuleIndex() const {
+    return m_lastMatchedRuleIndex;
+}
+
+void RuleManager::MarkRuleTriggered(size_t index, const std::wstring& timestamp) {
+    if (index >= m_rules.size()) return;
+    m_rules[index].lastTriggered = timestamp;
 }
 
 // Case-insensitive wildcard matching (* and ?)

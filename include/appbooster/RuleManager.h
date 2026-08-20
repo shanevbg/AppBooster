@@ -32,6 +32,12 @@ public:
     // Get the rule name that matched (for logging)
     std::wstring GetLastMatchedRuleName() const;
 
+    // Index of the rule matched by the most recent EvaluateProcess, or -1.
+    int GetLastMatchedRuleIndex() const;
+
+    // Record that a rule caused a successful priority change.
+    void MarkRuleTriggered(size_t index, const std::wstring& timestamp);
+
     static const wchar_t* PriorityClassToString(DWORD pc);
     static DWORD StringToPriorityClass(const std::wstring& s);
     static const wchar_t* MatchTypeToString(int mt);
@@ -41,4 +47,5 @@ private:
                         const std::wstring& pattern) const;
     std::vector<Rule> m_rules;
     mutable std::wstring m_lastMatchedRuleName;
+    mutable int m_lastMatchedRuleIndex = -1;
 };
