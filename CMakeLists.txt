@@ -71,4 +71,5 @@ target_link_libraries(AppBooster PRIVATE
 set_target_properties(AppBooster PROPERTIES
     WIN32_EXECUTABLE TRUE
     VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    LINK_FLAGS "/MANIFEST:EMBED /MANIFESTUAC:NO /MANIFESTINPUT:\"${CMAKE_SOURCE_DIR}/resources/appbooster.manifest\""
 )

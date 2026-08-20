@@ -4,9 +4,6 @@
 // Icon
 IDI_APPBOOSTER ICON "appbooster.ico"
 
-// Manifest for DPI awareness and visual styles
-1 RT_MANIFEST "appbooster.manifest"
-
 // Version info
 VS_VERSION_INFO VERSIONINFO
     FILEVERSION 1,0,0,0
