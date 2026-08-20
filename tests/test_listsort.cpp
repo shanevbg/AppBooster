@@ -39,6 +39,10 @@ TEST(PriorityStringCoversAllSixClasses) {
     CHECK(std::wstring(ListSort::PriorityString(IDLE_PRIORITY_CLASS)) == L"Low (Idle)");
 }
 
+TEST(PriorityStringReportsUnreadablePriorityAsUnknown) {
+    CHECK(std::wstring(ListSort::PriorityString(0)) == L"Unknown");
+}
+
 TEST(CompareProcessSortsEachColumn) {
     ProcessEntry a = MakeProc(L"alpha.exe", 100, 50, NORMAL_PRIORITY_CLASS, L"Alpha Window");
     ProcessEntry b = MakeProc(L"beta.exe", 200, 900, HIGH_PRIORITY_CLASS, L"Beta Window");

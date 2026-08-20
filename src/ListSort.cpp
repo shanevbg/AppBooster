@@ -32,7 +32,18 @@ int CompareTimestamps(const std::wstring& a, const std::wstring& b) {
 namespace ListSort {
 
 const wchar_t* PriorityString(DWORD priorityClass) {
-    return RuleManager::PriorityClassToString(priorityClass);
+    // Unlike RuleManager::PriorityClassToString (which falls back to Normal for
+    // stored rule values), an unreadable process priority must not claim to be
+    // Normal -- the process list shows Unknown for it.
+    switch (priorityClass) {
+        case REALTIME_PRIORITY_CLASS:     return L"Realtime";
+        case HIGH_PRIORITY_CLASS:         return L"High";
+        case ABOVE_NORMAL_PRIORITY_CLASS: return L"Above Normal";
+        case NORMAL_PRIORITY_CLASS:       return L"Normal";
+        case BELOW_NORMAL_PRIORITY_CLASS: return L"Below Normal";
+        case IDLE_PRIORITY_CLASS:         return L"Low (Idle)";
+        default:                          return L"Unknown";
+    }
 }
 
 int PriorityRank(DWORD priorityClass) {
