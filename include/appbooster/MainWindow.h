@@ -1,5 +1,7 @@
 #pragma once
 
+#include "appbooster/ProcessEntry.h"
+
 #include <Windows.h>
 #include <commctrl.h>
 #include <string>
@@ -22,14 +24,7 @@ public:
 
     enum class ThemeMode { Dark = 0, Light = 1, System = 2 };
 
-    struct ProcessEntry {
-        DWORD pid = 0;
-        std::wstring exeName;
-        std::wstring exePath;
-        std::wstring windowTitle;
-        DWORD currentPriority = 0;
-        SIZE_T memoryMB = 0;
-    };
+    using ProcessEntry = ::ProcessEntry;
 
 private:
     bool RegisterWindowClass();

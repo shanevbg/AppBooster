@@ -5,6 +5,7 @@
 #include "appbooster/SettingsManager.h"
 #include "appbooster/RuleManager.h"
 #include "appbooster/PriorityEnforcer.h"
+#include "appbooster/ListSort.h"
 #include "../resources/resource.h"
 
 #include <dwmapi.h>
@@ -334,30 +335,6 @@ void MainWindow::CreateControls() {
 
 // ---- Process enumeration ----
 
-static std::wstring GetPriorityString(DWORD priorityClass) {
-    switch (priorityClass) {
-        case REALTIME_PRIORITY_CLASS:      return L"Realtime";
-        case HIGH_PRIORITY_CLASS:           return L"High";
-        case ABOVE_NORMAL_PRIORITY_CLASS:   return L"Above Normal";
-        case NORMAL_PRIORITY_CLASS:         return L"Normal";
-        case BELOW_NORMAL_PRIORITY_CLASS:   return L"Below Normal";
-        case IDLE_PRIORITY_CLASS:           return L"Idle";
-        default:                            return L"Unknown";
-    }
-}
-
-static int GetPriorityRank(DWORD pc) {
-    switch (pc) {
-        case REALTIME_PRIORITY_CLASS:      return 6;
-        case HIGH_PRIORITY_CLASS:           return 5;
-        case ABOVE_NORMAL_PRIORITY_CLASS:   return 4;
-        case NORMAL_PRIORITY_CLASS:         return 3;
-        case BELOW_NORMAL_PRIORITY_CLASS:   return 2;
-        case IDLE_PRIORITY_CLASS:           return 1;
-        default:                            return 0;
-    }
-}
-
 struct EnumWindowData {
     DWORD pid;
     std::wstring title;
@@ -435,14 +412,7 @@ void MainWindow::PopulateProcessList() {
     int col = m_procSortCol;
     std::sort(newEntries.begin(), newEntries.end(),
         [col, asc](const ProcessEntry& a, const ProcessEntry& b) {
-            int cmp = 0;
-            switch (col) {
-                case 0: cmp = _wcsicmp(a.exeName.c_str(), b.exeName.c_str()); break;
-                case 1: cmp = (a.pid < b.pid) ? -1 : (a.pid > b.pid) ? 1 : 0; break;
-                case 2: cmp = (a.memoryMB < b.memoryMB) ? -1 : (a.memoryMB > b.memoryMB) ? 1 : 0; break;
-                case 3: cmp = GetPriorityRank(a.currentPriority) - GetPriorityRank(b.currentPriority); break;
-                case 4: cmp = _wcsicmp(a.windowTitle.c_str(), b.windowTitle.c_str()); break;
-            }
+            int cmp = ListSort::CompareProcess(a, b, col);
             return asc ? cmp < 0 : cmp > 0;
         });
 
@@ -463,7 +433,7 @@ void MainWindow::PopulateProcessList() {
             const auto& newE = newEntries[i];
 
             if (oldE.currentPriority != newE.currentPriority) {
-                std::wstring prioStr = GetPriorityString(newE.currentPriority);
+                std::wstring prioStr = ListSort::PriorityString(newE.currentPriority);
                 ListView_SetItemText(m_hListProcesses, i, 3, (LPWSTR)prioStr.c_str());
             }
             if (oldE.memoryMB != newE.memoryMB) {
@@ -498,7 +468,7 @@ void MainWindow::PopulateProcessList() {
             _snwprintf_s(memStr, _countof(memStr), _TRUNCATE, L"%llu MB", (unsigned long long)e.memoryMB);
             ListView_SetItemText(m_hListProcesses, i, 2, memStr);
 
-            std::wstring prioStr = GetPriorityString(e.currentPriority);
+            std::wstring prioStr = ListSort::PriorityString(e.currentPriority);
             ListView_SetItemText(m_hListProcesses, i, 3, (LPWSTR)prioStr.c_str());
 
             ListView_SetItemText(m_hListProcesses, i, 4, (LPWSTR)e.windowTitle.c_str());
@@ -1621,14 +1591,7 @@ void MainWindow::SortProcessList(int col) {
     bool asc = m_procSortAsc;
     std::sort(m_processEntries.begin(), m_processEntries.end(),
         [col, asc](const ProcessEntry& a, const ProcessEntry& b) {
-            int cmp = 0;
-            switch (col) {
-                case 0: cmp = _wcsicmp(a.exeName.c_str(), b.exeName.c_str()); break;
-                case 1: cmp = (a.pid < b.pid) ? -1 : (a.pid > b.pid) ? 1 : 0; break;
-                case 2: cmp = (a.memoryMB < b.memoryMB) ? -1 : (a.memoryMB > b.memoryMB) ? 1 : 0; break;
-                case 3: cmp = GetPriorityRank(a.currentPriority) - GetPriorityRank(b.currentPriority); break;
-                case 4: cmp = _wcsicmp(a.windowTitle.c_str(), b.windowTitle.c_str()); break;
-            }
+            int cmp = ListSort::CompareProcess(a, b, col);
             return asc ? cmp < 0 : cmp > 0;
         });
 
@@ -1651,7 +1614,7 @@ void MainWindow::SortProcessList(int col) {
         _snwprintf_s(memStr, _countof(memStr), _TRUNCATE, L"%llu MB", (unsigned long long)e.memoryMB);
         ListView_SetItemText(m_hListProcesses, i, 2, memStr);
 
-        std::wstring prioStr = GetPriorityString(e.currentPriority);
+        std::wstring prioStr = ListSort::PriorityString(e.currentPriority);
         ListView_SetItemText(m_hListProcesses, i, 3, (LPWSTR)prioStr.c_str());
 
         ListView_SetItemText(m_hListProcesses, i, 4, (LPWSTR)e.windowTitle.c_str());
@@ -1677,14 +1640,7 @@ void MainWindow::SortLogList(int col) {
     bool asc = m_logSortAsc;
     std::sort(actions.begin(), actions.end(),
         [col, asc](const EnforcementAction& a, const EnforcementAction& b) {
-            int cmp = 0;
-            switch (col) {
-                case 0: cmp = a.timestamp.compare(b.timestamp); break;
-                case 1: cmp = _wcsicmp(a.processName.c_str(), b.processName.c_str()); break;
-                case 2: cmp = _wcsicmp(a.ruleName.c_str(), b.ruleName.c_str()); break;
-                case 3: cmp = GetPriorityRank(a.newPriority) - GetPriorityRank(b.newPriority); break;
-                case 4: cmp = (a.success == b.success) ? 0 : a.success ? 1 : -1; break;
-            }
+            int cmp = ListSort::CompareLog(a, b, col);
             return asc ? cmp < 0 : cmp > 0;
         });
 

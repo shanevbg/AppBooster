@@ -10,6 +10,7 @@ struct Rule {
     std::wstring matchPattern;  // Supports wildcards (* and ?)
     DWORD priorityClass = NORMAL_PRIORITY_CLASS;
     bool enabled = true;
+    std::wstring lastTriggered; // "YYYY-MM-DD HH:MM:SS", empty = never
 };
 
 class RuleManager {

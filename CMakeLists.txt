@@ -8,7 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 if(MSVC)
     # Static CRT linkage for zero external dependencies (Windows Sandbox, etc.)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-    add_compile_options(/W4 /utf-8 /permissive-)
+    add_compile_options(/W4 /WX /utf-8 /permissive-)
     add_compile_definitions(
         UNICODE
         _UNICODE
@@ -29,6 +29,7 @@ set(APPBOOSTER_SOURCES
     src/RuleManager.cpp
     src/ProcessMonitor.cpp
     src/PriorityEnforcer.cpp
+    src/ListSort.cpp
 )
 
 set(APPBOOSTER_HEADERS
@@ -42,6 +43,8 @@ set(APPBOOSTER_HEADERS
     include/appbooster/RuleManager.h
     include/appbooster/ProcessMonitor.h
     include/appbooster/PriorityEnforcer.h
+    include/appbooster/ProcessEntry.h
+    include/appbooster/ListSort.h
 )
 
 add_executable(AppBooster WIN32
@@ -73,3 +76,20 @@ set_target_properties(AppBooster PROPERTIES
     VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     LINK_FLAGS "/MANIFEST:EMBED /MANIFESTUAC:NO /MANIFESTINPUT:\"${CMAKE_SOURCE_DIR}/resources/appbooster.manifest\""
 )
+
+# ---- Unit tests (pure-logic units only; no UI code) ----
+enable_testing()
+
+add_executable(AppBoosterTests
+    tests/test_listsort.cpp
+    tests/test_rules.cpp
+    src/ListSort.cpp
+    src/RuleManager.cpp
+)
+
+target_include_directories(AppBoosterTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/include
+    ${CMAKE_SOURCE_DIR}/tests
+)
+
+add_test(NAME unit COMMAND AppBoosterTests)
