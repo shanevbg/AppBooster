@@ -316,7 +316,7 @@ void MainWindow::CreateControls() {
     SendMessageW(m_hListLog, WM_SETFONT, (WPARAM)m_hFont, TRUE);
 
     LVCOLUMNW logCols[] = {
-        { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(60),  (LPWSTR)L"Time" },
+        { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(80),  (LPWSTR)L"Time" },
         { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(120), (LPWSTR)L"Process" },
         { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(100), (LPWSTR)L"Rule" },
         { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(200), (LPWSTR)L"Priority Change" },
@@ -556,27 +556,47 @@ void MainWindow::PopulateLogList() {
     auto* pe = App::Instance().GetPriorityEnforcer();
     if (!pe) return;
 
-    const auto& actions = pe->GetRecentActions();
-    // Show most recent at top
-    for (int i = (int)actions.size() - 1; i >= 0; --i) {
+    auto actions = pe->GetRecentActions();   // copy so we can order it
+
+    if (m_logSortCol < 0) {
+        std::reverse(actions.begin(), actions.end());   // default: newest first
+    } else {
+        int col = m_logSortCol;
+        bool asc = m_logSortAsc;
+        std::stable_sort(actions.begin(), actions.end(),
+            [col, asc](const EnforcementAction& a, const EnforcementAction& b) {
+                int cmp = ListSort::CompareLog(a, b, col);
+                return asc ? cmp < 0 : cmp > 0;
+            });
+    }
+
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+
+    for (int i = 0; i < (int)actions.size(); ++i) {
         const auto& a = actions[i];
-        int idx = (int)actions.size() - 1 - i;
+
+        // Timestamps are stored in full "YYYY-MM-DD HH:MM:SS" form so they sort
+        // correctly across midnight; the column shows the compact form.
+        std::wstring when = ListSort::FormatLastTriggered(a.timestamp, now);
 
         LVITEMW item = {};
         item.mask = LVIF_TEXT;
-        item.iItem = idx;
-        item.pszText = (LPWSTR)a.timestamp.c_str();
+        item.iItem = i;
+        item.pszText = (LPWSTR)when.c_str();
         ListView_InsertItem(m_hListLog, &item);
 
-        ListView_SetItemText(m_hListLog, idx, 1, (LPWSTR)a.processName.c_str());
-        ListView_SetItemText(m_hListLog, idx, 2, (LPWSTR)a.ruleName.c_str());
+        ListView_SetItemText(m_hListLog, i, 1, (LPWSTR)a.processName.c_str());
+        ListView_SetItemText(m_hListLog, i, 2, (LPWSTR)a.ruleName.c_str());
 
         std::wstring change = std::wstring(RuleManager::PriorityClassToString(a.oldPriority))
             + L" -> " + RuleManager::PriorityClassToString(a.newPriority);
-        ListView_SetItemText(m_hListLog, idx, 3, (LPWSTR)change.c_str());
+        ListView_SetItemText(m_hListLog, i, 3, (LPWSTR)change.c_str());
 
-        ListView_SetItemText(m_hListLog, idx, 4, (LPWSTR)(a.success ? L"OK" : L"Failed"));
+        ListView_SetItemText(m_hListLog, i, 4, (LPWSTR)(a.success ? L"OK" : L"Failed"));
     }
+
+    if (m_logSortCol >= 0) SetSortArrow(m_hListLog, m_logSortCol, m_logSortAsc);
 }
 
 void MainWindow::UpdateStatusBar() {
@@ -1689,41 +1709,7 @@ void MainWindow::SortLogList(int col) {
         m_logSortCol = col;
         m_logSortAsc = true;
     }
-
-    // Re-populate with sorted data
-    auto* pe = App::Instance().GetPriorityEnforcer();
-    if (!pe) return;
-
-    auto actions = pe->GetRecentActions(); // copy so we can sort
-
-    bool asc = m_logSortAsc;
-    std::sort(actions.begin(), actions.end(),
-        [col, asc](const EnforcementAction& a, const EnforcementAction& b) {
-            int cmp = ListSort::CompareLog(a, b, col);
-            return asc ? cmp < 0 : cmp > 0;
-        });
-
-    ListView_DeleteAllItems(m_hListLog);
-    for (int i = 0; i < (int)actions.size(); ++i) {
-        const auto& a = actions[i];
-
-        LVITEMW item = {};
-        item.mask = LVIF_TEXT;
-        item.iItem = i;
-        item.pszText = (LPWSTR)a.timestamp.c_str();
-        ListView_InsertItem(m_hListLog, &item);
-
-        ListView_SetItemText(m_hListLog, i, 1, (LPWSTR)a.processName.c_str());
-        ListView_SetItemText(m_hListLog, i, 2, (LPWSTR)a.ruleName.c_str());
-
-        std::wstring change = std::wstring(RuleManager::PriorityClassToString(a.oldPriority))
-            + L" -> " + RuleManager::PriorityClassToString(a.newPriority);
-        ListView_SetItemText(m_hListLog, i, 3, (LPWSTR)change.c_str());
-
-        ListView_SetItemText(m_hListLog, i, 4, (LPWSTR)(a.success ? L"OK" : L"Failed"));
-    }
-
-    SetSortArrow(m_hListLog, col, m_logSortAsc);
+    PopulateLogList();
 }
 
 void MainWindow::LayoutControls() {
