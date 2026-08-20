@@ -5,7 +5,9 @@ A lightweight Windows application that automatically manages process priorities.
 ## Features
 
 - **Two-panel interface** — Browse running processes on the left, manage rules on the right. Double-click or right-click a process to create a rule directly from it.
-- **Sortable columns** — Click column headers on the process list and activity log to sort by any field (name, PID, memory, priority, etc.) with ascending/descending toggle and sort arrow indicators.
+- **Sortable columns** — Click column headers on any list (processes, rules, activity log) to sort by that field, with ascending/descending toggle and sort arrow indicators. Sorting the rules list is view-only: the `#` column shows each rule's evaluation position, and **Move Up** / **Move Down** stay disabled until you click `#` to restore evaluation order.
+- **Rule activity** — The rules list shows when each rule last changed a process's priority ("Never" until it does), persisted across restarts.
+- **Process context menu** — Right-click any process to set its priority (all six Windows classes, including Realtime and Low (Idle)), create a rule from its exe name or window title, or end the process. The menu is drawn in the active theme.
 - **Process visibility** — See memory usage (working set) for each process, helping distinguish between active applications and idle background watchers with the same name.
 - **Rules-based priority management** — Match processes by exe name, window title, or file path using wildcard patterns (`*`, `?`). First matching rule wins; reorder rules to control precedence.
 - **Automatic detection** — Uses WMI event subscription to detect new process launches within ~1 second.
@@ -15,7 +17,7 @@ A lightweight Windows application that automatically manages process priorities.
 - **Dark theme** — Three theme modes: Dark (green on black), Light, and System (follows Windows setting). Full dark mode support including title bars, ListViews, dialogs, and owner-drawn buttons.
 - **DPI-aware** — Per-monitor DPI v2 with dynamic scaling on all controls.
 - **Persistent settings** — Rules and preferences saved to `%APPDATA%\AppBooster\settings.json`.
-- **Activity log** — Recent enforcement actions displayed with timestamps, process names, and results. Sortable by any column.
+- **Activity log** — Recent enforcement actions displayed with timestamps, process names, and results. Sortable by any column, and the chosen sort survives refreshes.
 - **Bulk operations** — Select All / Deselect All buttons to quickly enable or disable all rules at once.
 - **Profile export/import** — Export your settings and rules to a JSON file, then import on another machine (e.g., Windows Sandbox) for quick setup.
 - **Responsive layout** — Button rows and panels dynamically size to fit the window width at any size or DPI.
@@ -43,9 +45,10 @@ A lightweight Windows application that automatically manages process priorities.
    - **Priority** — The priority level to assign.
 5. Rules are evaluated top-to-bottom; use **Move Up** / **Move Down** to adjust order.
 6. Toggle individual rules on/off with checkboxes, or use **All On** / **All Off** for bulk changes.
-7. Click column headers on the process list or log to sort by that column.
-8. Use **Export** / **Import** to save or load profiles (settings + rules) for quick setup on other machines.
-9. Right-click the tray icon to enable/disable monitoring globally.
+7. Click column headers on any list to sort by that column. Sorting the rules list only changes the view — click the `#` header to return to evaluation order and re-enable **Move Up** / **Move Down**.
+8. Right-click a process for **Set Priority** (all six Windows classes), rule creation, and **End Process**. A priority set this way is a one-off change: if an enabled rule matches the process, the next enforcement pass overrides it. Realtime may be applied as High when Windows withholds the required privilege — the status bar reports the class that was actually applied.
+9. Use **Export** / **Import** to save or load profiles (settings + rules) for quick setup on other machines.
+10. Right-click the tray icon to enable/disable monitoring globally.
 
 ### Example Rules
 
@@ -86,6 +89,14 @@ cmake -B build -G "Visual Studio 17 2022"
 cmake --build build --config Release
 ```
 
+Unit tests (rule matching and list sort/format logic):
+
+```bash
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Warnings are errors (`/W4 /WX`) — a build that warns is a failed build.
+
 The executable will be at `build/Release/AppBooster.exe`. It uses static CRT linking, so the binary has zero external dependencies and runs on clean Windows installs (including Windows Sandbox).
 
 ## Configuration
@@ -109,7 +120,8 @@ Settings are stored in `%APPDATA%\AppBooster\settings.json`:
       "matchType": 0,
       "matchPattern": "game*.exe",
       "priorityClass": 128,
-      "enabled": true
+      "enabled": true,
+      "lastTriggered": "2026-08-20 14:32:01"
     }
   ]
 }
