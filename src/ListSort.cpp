@@ -3,6 +3,7 @@
 #include "appbooster/PriorityEnforcer.h"
 #include "appbooster/RuleManager.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cwchar>
 #include <string.h>
@@ -82,6 +83,19 @@ int CompareRule(const Rule& a, size_t aIndex, const Rule& b, size_t bIndex, int 
         case 6: return CompareScalar(aIndex, bIndex);
         default: return 0;
     }
+}
+
+std::vector<size_t> BuildRuleOrder(const std::vector<Rule>& rules, int col, bool ascending) {
+    std::vector<size_t> order(rules.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+
+    if (col == 6 && ascending) return order;   // natural evaluation order
+
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+        int cmp = CompareRule(rules[a], a, rules[b], b, col);
+        return ascending ? cmp < 0 : cmp > 0;
+    });
+    return order;
 }
 
 std::wstring FormatLastTriggered(const std::wstring& stamp, const SYSTEMTIME& now) {

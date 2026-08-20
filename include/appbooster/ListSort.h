@@ -21,6 +21,9 @@ int CompareProcess(const ProcessEntry& a, const ProcessEntry& b, int col);
 int CompareLog(const EnforcementAction& a, const EnforcementAction& b, int col);
 int CompareRule(const Rule& a, size_t aIndex, const Rule& b, size_t bIndex, int col);
 
+// Maps view row -> rule index for the given sort. Identity for (col 6, ascending).
+std::vector<size_t> BuildRuleOrder(const std::vector<Rule>& rules, int col, bool ascending);
+
 // "" -> "Never"; today -> "HH:MM:SS"; otherwise -> "MM-DD HH:MM".
 // Anything not in "YYYY-MM-DD HH:MM:SS" form is returned unchanged.
 std::wstring FormatLastTriggered(const std::wstring& stamp, const SYSTEMTIME& now);

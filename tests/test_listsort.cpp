@@ -139,6 +139,48 @@ TEST(MakeTimestampFormatsSortableString) {
     CHECK(ListSort::MakeTimestamp(st) == L"2026-08-05 07:03:09");
 }
 
+TEST(BuildRuleOrderIsIdentityForNaturalOrder) {
+    std::vector<Rule> rules(3);
+    rules[0].name = L"Charlie";
+    rules[1].name = L"Alpha";
+    rules[2].name = L"Bravo";
+
+    auto order = ListSort::BuildRuleOrder(rules, 6, true);
+    CHECK_EQ(order.size(), (size_t)3);
+    CHECK_EQ(order[0], (size_t)0);
+    CHECK_EQ(order[1], (size_t)1);
+    CHECK_EQ(order[2], (size_t)2);
+}
+
+TEST(BuildRuleOrderSortsByNameAndKeepsIndices) {
+    std::vector<Rule> rules(3);
+    rules[0].name = L"Charlie";
+    rules[1].name = L"Alpha";
+    rules[2].name = L"Bravo";
+
+    auto asc = ListSort::BuildRuleOrder(rules, 0, true);
+    CHECK_EQ(asc[0], (size_t)1);
+    CHECK_EQ(asc[1], (size_t)2);
+    CHECK_EQ(asc[2], (size_t)0);
+
+    auto desc = ListSort::BuildRuleOrder(rules, 0, false);
+    CHECK_EQ(desc[0], (size_t)0);
+    CHECK_EQ(desc[1], (size_t)2);
+    CHECK_EQ(desc[2], (size_t)1);
+}
+
+TEST(BuildRuleOrderIsStableForEqualKeys) {
+    std::vector<Rule> rules(3);
+    rules[0].name = L"Same";
+    rules[1].name = L"Same";
+    rules[2].name = L"Same";
+
+    auto order = ListSort::BuildRuleOrder(rules, 0, true);
+    CHECK_EQ(order[0], (size_t)0);
+    CHECK_EQ(order[1], (size_t)1);
+    CHECK_EQ(order[2], (size_t)2);
+}
+
 int main() {
     return testing::RunAll();
 }

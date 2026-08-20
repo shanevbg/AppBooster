@@ -222,13 +222,15 @@ void MainWindow::CreateControls() {
     SendMessageW(m_hListRules, WM_SETFONT, (WPARAM)m_hFont, TRUE);
 
     LVCOLUMNW cols[] = {
-        { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(120), (LPWSTR)L"Rule Name" },
-        { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(80),  (LPWSTR)L"Match Type" },
-        { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(120), (LPWSTR)L"Pattern" },
-        { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(90),  (LPWSTR)L"Priority" },
-        { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(60),  (LPWSTR)L"Status" },
+        { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(110), (LPWSTR)L"Rule Name" },
+        { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(70),  (LPWSTR)L"Match Type" },
+        { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(110), (LPWSTR)L"Pattern" },
+        { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(80),  (LPWSTR)L"Priority" },
+        { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(55),  (LPWSTR)L"Status" },
+        { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(95),  (LPWSTR)L"Last Triggered" },
+        { LVCF_TEXT | LVCF_WIDTH, 0, DpiScale(32),  (LPWSTR)L"#" },
     };
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 7; ++i) {
         ListView_InsertColumn(m_hListRules, i, &cols[i]);
     }
 
@@ -481,27 +483,71 @@ void MainWindow::PopulateProcessList() {
 void MainWindow::PopulateRulesList() {
     m_populatingRules = true;
     ListView_DeleteAllItems(m_hListRules);
+    m_ruleRowToIndex.clear();
 
     auto* rm = App::Instance().GetRuleManager();
     if (!rm) { m_populatingRules = false; return; }
 
     const auto& rules = rm->GetRules();
-    for (int i = 0; i < (int)rules.size(); ++i) {
-        const auto& r = rules[i];
+    m_ruleRowToIndex = ListSort::BuildRuleOrder(rules, m_ruleSortCol, m_ruleSortAsc);
+
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+
+    for (int row = 0; row < (int)m_ruleRowToIndex.size(); ++row) {
+        size_t ri = m_ruleRowToIndex[row];
+        const auto& r = rules[ri];
 
         LVITEMW item = {};
         item.mask = LVIF_TEXT;
-        item.iItem = i;
+        item.iItem = row;
         item.pszText = (LPWSTR)r.name.c_str();
         ListView_InsertItem(m_hListRules, &item);
-        ListView_SetCheckState(m_hListRules, i, r.enabled ? TRUE : FALSE);
+        ListView_SetCheckState(m_hListRules, row, r.enabled ? TRUE : FALSE);
 
-        ListView_SetItemText(m_hListRules, i, 1, (LPWSTR)RuleManager::MatchTypeToString(r.matchType));
-        ListView_SetItemText(m_hListRules, i, 2, (LPWSTR)r.matchPattern.c_str());
-        ListView_SetItemText(m_hListRules, i, 3, (LPWSTR)RuleManager::PriorityClassToString(r.priorityClass));
-        ListView_SetItemText(m_hListRules, i, 4, (LPWSTR)(r.enabled ? L"Enabled" : L"Disabled"));
+        ListView_SetItemText(m_hListRules, row, 1, (LPWSTR)RuleManager::MatchTypeToString(r.matchType));
+        ListView_SetItemText(m_hListRules, row, 2, (LPWSTR)r.matchPattern.c_str());
+        ListView_SetItemText(m_hListRules, row, 3, (LPWSTR)RuleManager::PriorityClassToString(r.priorityClass));
+        ListView_SetItemText(m_hListRules, row, 4, (LPWSTR)(r.enabled ? L"Enabled" : L"Disabled"));
+
+        std::wstring lastTrig = ListSort::FormatLastTriggered(r.lastTriggered, now);
+        ListView_SetItemText(m_hListRules, row, 5, (LPWSTR)lastTrig.c_str());
+
+        wchar_t orderStr[16];
+        _snwprintf_s(orderStr, _countof(orderStr), _TRUNCATE, L"%zu", ri + 1);
+        ListView_SetItemText(m_hListRules, row, 6, orderStr);
     }
+
+    SetSortArrow(m_hListRules, m_ruleSortCol, m_ruleSortAsc);
     m_populatingRules = false;
+    UpdateRuleButtonStates();
+}
+
+void MainWindow::SortRulesList(int col) {
+    if (col == m_ruleSortCol) {
+        m_ruleSortAsc = !m_ruleSortAsc;
+    } else {
+        m_ruleSortCol = col;
+        m_ruleSortAsc = true;
+    }
+    PopulateRulesList();
+    UpdateStatusBar();
+}
+
+bool MainWindow::IsRulesNaturalOrder() const {
+    return m_ruleSortCol == 6 && m_ruleSortAsc;
+}
+
+int MainWindow::SelectedRuleIndex() const {
+    int row = ListView_GetNextItem(m_hListRules, -1, LVNI_SELECTED);
+    if (row < 0 || row >= (int)m_ruleRowToIndex.size()) return -1;
+    return (int)m_ruleRowToIndex[row];
+}
+
+void MainWindow::UpdateRuleButtonStates() {
+    BOOL natural = IsRulesNaturalOrder() ? TRUE : FALSE;
+    if (m_hBtnMoveUp) EnableWindow(m_hBtnMoveUp, natural);
+    if (m_hBtnMoveDown) EnableWindow(m_hBtnMoveDown, natural);
 }
 
 void MainWindow::PopulateLogList() {
@@ -542,8 +588,11 @@ void MainWindow::UpdateStatusBar() {
 
     wchar_t status[256];
     _snwprintf_s(status, _countof(status), _TRUNCATE,
-        L" %d rules active | %d processes monitored | Monitoring: %s",
-        activeRules, monitored, monitoring ? L"ON" : L"OFF");
+        L" %d rules active | %d processes monitored | Monitoring: %s%s",
+        activeRules, monitored, monitoring ? L"ON" : L"OFF",
+        IsRulesNaturalOrder()
+            ? L""
+            : L" | Rules sorted for viewing - click # to restore order for Move Up/Down");
     SendMessageW(m_hStatusBar, SB_SETTEXTW, 0, (LPARAM)status);
 }
 
@@ -995,6 +1044,12 @@ void MainWindow::OnNotify(NMHDR* pNMHDR) {
         SortProcessList(pLV->iSubItem);
     }
 
+    // Column click to sort rules list (view-only; stored rule order is untouched)
+    if (pNMHDR->idFrom == MW_LIST_RULES && pNMHDR->code == LVN_COLUMNCLICK) {
+        auto* pLV = reinterpret_cast<NMLISTVIEW*>(pNMHDR);
+        SortRulesList(pLV->iSubItem);
+    }
+
     // Column click to sort log list
     if (pNMHDR->idFrom == MW_LIST_LOG && pNMHDR->code == LVN_COLUMNCLICK) {
         auto* pLV = reinterpret_cast<NMLISTVIEW*>(pNMHDR);
@@ -1011,15 +1066,17 @@ void MainWindow::OnNotify(NMHDR* pNMHDR) {
         auto* pLV = reinterpret_cast<NMLISTVIEW*>(pNMHDR);
         if (pLV->uChanged & LVIF_STATE) {
             if ((pLV->uOldState & LVIS_STATEIMAGEMASK) != (pLV->uNewState & LVIS_STATEIMAGEMASK)) {
-                int index = pLV->iItem;
+                int row = pLV->iItem;
+                int index = (row >= 0 && row < (int)m_ruleRowToIndex.size())
+                    ? (int)m_ruleRowToIndex[row] : -1;
                 auto* rm = App::Instance().GetRuleManager();
                 if (rm && index >= 0 && index < (int)rm->GetRules().size()) {
-                    bool checked = ListView_GetCheckState(m_hListRules, index) != 0;
+                    bool checked = ListView_GetCheckState(m_hListRules, row) != 0;
                     Rule rule = rm->GetRules()[index];
                     rule.enabled = checked;
                     rm->UpdateRule(index, rule);
 
-                    ListView_SetItemText(m_hListRules, index, 4, (LPWSTR)(checked ? L"Enabled" : L"Disabled"));
+                    ListView_SetItemText(m_hListRules, row, 4, (LPWSTR)(checked ? L"Enabled" : L"Disabled"));
 
                     App::Instance().GetSettingsManager()->GetSettings().rules = rm->GetRules();
                     App::Instance().GetSettingsManager()->Save();
@@ -1194,7 +1251,7 @@ void MainWindow::DoAddRuleFromProcess() {
 }
 
 void MainWindow::DoEditRule() {
-    int sel = ListView_GetNextItem(m_hListRules, -1, LVNI_SELECTED);
+    int sel = SelectedRuleIndex();
     if (sel < 0) return;
 
     auto* rm = App::Instance().GetRuleManager();
@@ -1232,7 +1289,7 @@ void MainWindow::DoEditRule() {
 }
 
 void MainWindow::DoRemoveRule() {
-    int sel = ListView_GetNextItem(m_hListRules, -1, LVNI_SELECTED);
+    int sel = SelectedRuleIndex();
     if (sel < 0) return;
 
     auto* rm = App::Instance().GetRuleManager();
@@ -1251,7 +1308,8 @@ void MainWindow::DoRemoveRule() {
 }
 
 void MainWindow::DoMoveRuleUp() {
-    int sel = ListView_GetNextItem(m_hListRules, -1, LVNI_SELECTED);
+    if (!IsRulesNaturalOrder()) return;   // buttons are disabled in sorted views
+    int sel = SelectedRuleIndex();
     if (sel <= 0) return;
 
     auto* rm = App::Instance().GetRuleManager();
@@ -1265,7 +1323,8 @@ void MainWindow::DoMoveRuleUp() {
 }
 
 void MainWindow::DoMoveRuleDown() {
-    int sel = ListView_GetNextItem(m_hListRules, -1, LVNI_SELECTED);
+    if (!IsRulesNaturalOrder()) return;   // buttons are disabled in sorted views
+    int sel = SelectedRuleIndex();
     auto* rm = App::Instance().GetRuleManager();
     if (!rm || sel < 0 || sel >= (int)rm->GetRules().size() - 1) return;
 

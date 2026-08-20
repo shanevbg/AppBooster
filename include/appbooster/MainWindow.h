@@ -131,6 +131,16 @@ private:
     int m_procSortCol = 0;
     bool m_procSortAsc = true;
 
+    // Sort state for rules list (col 6 == "#", natural evaluation order)
+    int m_ruleSortCol = 6;
+    bool m_ruleSortAsc = true;
+    std::vector<size_t> m_ruleRowToIndex;
+
+    void SortRulesList(int col);
+    int SelectedRuleIndex() const;
+    bool IsRulesNaturalOrder() const;
+    void UpdateRuleButtonStates();
+
     // Sort state for log list
     int m_logSortCol = -1;
     bool m_logSortAsc = true;
