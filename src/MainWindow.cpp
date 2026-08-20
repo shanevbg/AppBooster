@@ -148,6 +148,10 @@ void MainWindow::RefreshRulesList() {
     if (m_hWnd && m_hListRules) PopulateRulesList();
 }
 
+void MainWindow::RefreshProcessList() {
+    if (m_hWnd && m_hListProcesses) PopulateProcessList();
+}
+
 bool MainWindow::RegisterWindowClass() {
     if (m_classRegistered) return true;
 
@@ -382,7 +386,11 @@ static std::vector<MainWindow::ProcessEntry> EnumerateProcesses() {
             entry.pid = pe.th32ProcessID;
             entry.exeName = pe.szExeFile;
 
-            HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pe.th32ProcessID);
+            // Priority and path need only QUERY_LIMITED_INFORMATION. Memory also
+            // needs VM_READ, which is denied far more often -- asking for both at
+            // once would leave the priority column reading "Unknown" for every
+            // process whose memory we cannot see.
+            HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID);
             if (hProc) {
                 entry.currentPriority = GetPriorityClass(hProc);
 
@@ -391,13 +399,18 @@ static std::vector<MainWindow::ProcessEntry> EnumerateProcesses() {
                 if (QueryFullProcessImageNameW(hProc, 0, path, &pathLen)) {
                     entry.exePath = path;
                 }
+                CloseHandle(hProc);
+            }
 
+            HANDLE hMem = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
+                                      FALSE, pe.th32ProcessID);
+            if (hMem) {
                 PROCESS_MEMORY_COUNTERS pmc = {};
                 pmc.cb = sizeof(pmc);
-                if (GetProcessMemoryInfo(hProc, &pmc, sizeof(pmc))) {
+                if (GetProcessMemoryInfo(hMem, &pmc, sizeof(pmc))) {
                     entry.memoryMB = pmc.WorkingSetSize / (1024 * 1024);
                 }
-                CloseHandle(hProc);
+                CloseHandle(hMem);
             }
 
             EnumWindowData ewData = { pe.th32ProcessID, L"" };
@@ -1881,6 +1894,14 @@ void MainWindow::DoSetProcessPriority(DWORD priorityClass) {
         }
     }
     SendMessageW(m_hStatusBar, SB_SETTEXTW, 0, (LPARAM)status);
+
+    // Update the row directly: re-enumeration can race the change, and the row
+    // the user just acted on must reflect it immediately.
+    if (sel < (int)m_processEntries.size() && m_processEntries[sel].pid == pid) {
+        m_processEntries[sel].currentPriority = actual;
+        ListView_SetItemText(m_hListProcesses, sel, 3,
+            (LPWSTR)ListSort::PriorityString(actual));
+    }
 
     PopulateProcessList();
 }

@@ -247,7 +247,10 @@ LRESULT CALLBACK App::HiddenWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                 // Update main window if visible
                 if (app->m_mainWindow && app->m_mainWindow->IsVisible()) {
                     app->m_mainWindow->RefreshLog();
-                    if (action.success) app->m_mainWindow->RefreshRulesList();
+                    if (action.success) {
+                        app->m_mainWindow->RefreshRulesList();
+                        app->m_mainWindow->RefreshProcessList();
+                    }
                 }
             }
             return 0;
@@ -269,6 +272,7 @@ LRESULT CALLBACK App::HiddenWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                         if (!actions.empty()) {
                             app->m_mainWindow->RefreshLog();
                             app->m_mainWindow->RefreshRulesList();
+                            app->m_mainWindow->RefreshProcessList();
                         }
                     }
                 }

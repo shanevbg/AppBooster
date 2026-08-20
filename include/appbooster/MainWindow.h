@@ -22,6 +22,7 @@ public:
     void RefreshLog();
     void RefreshStatus();
     void RefreshRulesList();
+    void RefreshProcessList();
 
     enum class ThemeMode { Dark = 0, Light = 1, System = 2 };
 
