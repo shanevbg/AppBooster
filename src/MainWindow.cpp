@@ -6,6 +6,7 @@
 #include "appbooster/RuleManager.h"
 #include "appbooster/PriorityEnforcer.h"
 #include "appbooster/ListSort.h"
+#include "appbooster/ThemedMenu.h"
 #include "../resources/resource.h"
 
 #include <dwmapi.h>
@@ -46,6 +47,13 @@ static constexpr int MW_BTN_IMPORT = 2025;
 // Context menu IDs
 static constexpr int MW_CTX_RULE_BY_EXE = 2100;
 static constexpr int MW_CTX_RULE_BY_TITLE = 2101;
+static constexpr int MW_CTX_PRIO_REALTIME = 2110;
+static constexpr int MW_CTX_PRIO_HIGH = 2111;
+static constexpr int MW_CTX_PRIO_ABOVE = 2112;
+static constexpr int MW_CTX_PRIO_NORMAL = 2113;
+static constexpr int MW_CTX_PRIO_BELOW = 2114;
+static constexpr int MW_CTX_PRIO_IDLE = 2115;
+static constexpr int MW_CTX_END_PROCESS = 2116;
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
@@ -804,6 +812,10 @@ LRESULT CALLBACK MainWindow::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM 
             self->OnDrawItem(reinterpret_cast<DRAWITEMSTRUCT*>(lParam));
             return TRUE;
 
+        case WM_MEASUREITEM:
+            self->OnMeasureItem(reinterpret_cast<MEASUREITEMSTRUCT*>(lParam));
+            return TRUE;
+
         case WM_CTLCOLORSTATIC:
         case WM_CTLCOLOREDIT:
         case WM_CTLCOLORBTN: {
@@ -817,6 +829,11 @@ LRESULT CALLBACK MainWindow::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM 
 }
 
 void MainWindow::OnDrawItem(DRAWITEMSTRUCT* pDIS) {
+    if (pDIS->CtlType == ODT_MENU) {
+        if (m_activeSubMenu && m_activeSubMenu->OnDrawItem(pDIS)) return;
+        if (m_activeMenu) m_activeMenu->OnDrawItem(pDIS);
+        return;
+    }
     if (pDIS->CtlType != ODT_BUTTON) return;
 
     HDC hdc = pDIS->hDC;
@@ -908,6 +925,14 @@ void MainWindow::OnCommand(WORD id, WORD code, HWND hCtl) {
         case MW_BTN_CREATE_RULE:   DoAddRuleFromProcess(); break;
 
         case MW_CTX_RULE_BY_EXE:   DoAddRuleFromProcess(); break;
+
+        case MW_CTX_PRIO_REALTIME: DoSetProcessPriority(REALTIME_PRIORITY_CLASS); break;
+        case MW_CTX_PRIO_HIGH:     DoSetProcessPriority(HIGH_PRIORITY_CLASS); break;
+        case MW_CTX_PRIO_ABOVE:    DoSetProcessPriority(ABOVE_NORMAL_PRIORITY_CLASS); break;
+        case MW_CTX_PRIO_NORMAL:   DoSetProcessPriority(NORMAL_PRIORITY_CLASS); break;
+        case MW_CTX_PRIO_BELOW:    DoSetProcessPriority(BELOW_NORMAL_PRIORITY_CLASS); break;
+        case MW_CTX_PRIO_IDLE:     DoSetProcessPriority(IDLE_PRIORITY_CLASS); break;
+        case MW_CTX_END_PROCESS:   DoEndProcess(); break;
         case MW_CTX_RULE_BY_TITLE: {
             int sel = ListView_GetNextItem(m_hListProcesses, -1, LVNI_SELECTED);
             if (sel < 0 || sel >= (int)m_processEntries.size()) break;
@@ -1039,22 +1064,15 @@ void MainWindow::OnNotify(NMHDR* pNMHDR) {
         DoAddRuleFromProcess();
     }
 
-    // Right-click on process list for context menu
+    // Right-click on process list: select the row under the cursor, then show the menu
     if (pNMHDR->idFrom == MW_LIST_PROCESSES && pNMHDR->code == NM_RCLICK) {
-        int sel = ListView_GetNextItem(m_hListProcesses, -1, LVNI_SELECTED);
-        if (sel >= 0 && sel < (int)m_processEntries.size()) {
+        auto* pIA = reinterpret_cast<NMITEMACTIVATE*>(pNMHDR);
+        if (pIA->iItem >= 0) {
+            ListView_SetItemState(m_hListProcesses, pIA->iItem,
+                LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
             POINT pt;
             GetCursorPos(&pt);
-
-            HMENU hMenu = CreatePopupMenu();
-            AppendMenuW(hMenu, MF_STRING, MW_CTX_RULE_BY_EXE, L"Create Rule by Exe Name");
-
-            if (!m_processEntries[sel].windowTitle.empty()) {
-                AppendMenuW(hMenu, MF_STRING, MW_CTX_RULE_BY_TITLE, L"Create Rule by Window Title");
-            }
-
-            TrackPopupMenu(hMenu, TPM_RIGHTBUTTON, pt.x, pt.y, 0, m_hWnd, nullptr);
-            DestroyMenu(hMenu);
+            ShowProcessContextMenu(pt);
         }
     }
 
@@ -1710,6 +1728,181 @@ void MainWindow::SortLogList(int col) {
         m_logSortAsc = true;
     }
     PopulateLogList();
+}
+
+void MainWindow::OnMeasureItem(MEASUREITEMSTRUCT* mis) {
+    if (!mis || mis->CtlType != ODT_MENU) return;
+    if (m_activeSubMenu && m_activeSubMenu->OnMeasureItem(mis)) return;
+    if (m_activeMenu) m_activeMenu->OnMeasureItem(mis);
+}
+
+ThemedMenuColors MainWindow::MenuColors() const {
+    ThemedMenuColors c;
+    if (m_isDarkEffective) {
+        bool isGreenDark = (m_themeMode == ThemeMode::Dark);
+        c.bg = m_clrBg;
+        c.text = m_clrText;
+        c.disabledText = isGreenDark ? RGB(20, 120, 20) : RGB(130, 130, 130);
+        c.selBg = isGreenDark ? CLR_DARK_SEL_BG : RGB(0, 80, 120);
+        c.selText = isGreenDark ? CLR_DARK_SEL_TEXT : RGB(255, 255, 255);
+        c.separator = isGreenDark ? RGB(0, 90, 0) : RGB(80, 80, 80);
+    } else {
+        c.bg = GetSysColor(COLOR_MENU);
+        c.text = GetSysColor(COLOR_MENUTEXT);
+        c.disabledText = GetSysColor(COLOR_GRAYTEXT);
+        c.selBg = GetSysColor(COLOR_HIGHLIGHT);
+        c.selText = GetSysColor(COLOR_HIGHLIGHTTEXT);
+        c.separator = GetSysColor(COLOR_BTNSHADOW);
+    }
+    return c;
+}
+
+void MainWindow::ShowProcessContextMenu(POINT screenPt) {
+    int sel = ListView_GetNextItem(m_hListProcesses, -1, LVNI_SELECTED);
+    if (sel < 0 || sel >= (int)m_processEntries.size()) return;
+    const auto& proc = m_processEntries[sel];
+
+    ThemedMenuColors colors = MenuColors();
+
+    ThemedMenu prio(colors, m_hFont, m_currentDpi);
+    struct PrioEntry { int id; DWORD pc; };
+    const PrioEntry prios[] = {
+        { MW_CTX_PRIO_REALTIME, REALTIME_PRIORITY_CLASS },
+        { MW_CTX_PRIO_HIGH,     HIGH_PRIORITY_CLASS },
+        { MW_CTX_PRIO_ABOVE,    ABOVE_NORMAL_PRIORITY_CLASS },
+        { MW_CTX_PRIO_NORMAL,   NORMAL_PRIORITY_CLASS },
+        { MW_CTX_PRIO_BELOW,    BELOW_NORMAL_PRIORITY_CLASS },
+        { MW_CTX_PRIO_IDLE,     IDLE_PRIORITY_CLASS },
+    };
+    for (const auto& p : prios) {
+        prio.AddItem((UINT)p.id, ListSort::PriorityString(p.pc), true,
+                     proc.currentPriority == p.pc);
+    }
+
+    ThemedMenu menu(colors, m_hFont, m_currentDpi);
+    menu.AddSubMenu(L"Set Priority", prio);
+    menu.AddSeparator();
+    menu.AddItem(MW_CTX_RULE_BY_EXE, L"Create Rule from Exe Name...");
+    if (!proc.windowTitle.empty()) {
+        menu.AddItem(MW_CTX_RULE_BY_TITLE, L"Create Rule from Window Title...");
+    }
+    menu.AddSeparator();
+    menu.AddItem(MW_CTX_END_PROCESS, L"End Process...");
+
+    m_activeMenu = &menu;
+    m_activeSubMenu = &prio;
+    int cmd = menu.Track(m_hWnd, screenPt);
+    m_activeMenu = nullptr;
+    m_activeSubMenu = nullptr;
+
+    if (cmd > 0) {
+        SendMessageW(m_hWnd, WM_COMMAND, MAKEWPARAM(cmd, 0), 0);
+    }
+}
+
+void MainWindow::DoSetProcessPriority(DWORD priorityClass) {
+    int sel = ListView_GetNextItem(m_hListProcesses, -1, LVNI_SELECTED);
+    if (sel < 0 || sel >= (int)m_processEntries.size()) return;
+
+    // Copy what we need: PopulateProcessList() below rebuilds m_processEntries.
+    DWORD pid = m_processEntries[sel].pid;
+    std::wstring exeName = m_processEntries[sel].exeName;
+    std::wstring exePath = m_processEntries[sel].exePath;
+    std::wstring windowTitle = m_processEntries[sel].windowTitle;
+
+    HANDLE hProc = OpenProcess(
+        PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!hProc) {
+        wchar_t msg[256];
+        _snwprintf_s(msg, _countof(msg), _TRUNCATE,
+            L"Cannot open %s (PID %u): error %u.",
+            exeName.c_str(), pid, GetLastError());
+        MessageBoxW(m_hWnd, msg, L"AppBooster", MB_OK | MB_ICONERROR);
+        return;
+    }
+
+    BOOL ok = SetPriorityClass(hProc, priorityClass);
+    DWORD err = GetLastError();
+    // Realtime is silently downgraded without SeIncreaseBasePriorityPrivilege,
+    // so report what Windows actually applied rather than what we asked for.
+    DWORD actual = GetPriorityClass(hProc);
+    CloseHandle(hProc);
+
+    if (!ok) {
+        wchar_t msg[256];
+        _snwprintf_s(msg, _countof(msg), _TRUNCATE,
+            L"Failed to set priority for %s (PID %u): error %u.",
+            exeName.c_str(), pid, err);
+        MessageBoxW(m_hWnd, msg, L"AppBooster", MB_OK | MB_ICONERROR);
+        return;
+    }
+
+    LOG_INFO(L"Manually set %s (PID %u) priority to %s (actual: %s)",
+        exeName.c_str(), pid,
+        ListSort::PriorityString(priorityClass), ListSort::PriorityString(actual));
+
+    wchar_t status[256];
+    if (actual != priorityClass) {
+        _snwprintf_s(status, _countof(status), _TRUNCATE,
+            L" %s (PID %u): Windows applied %s instead of %s",
+            exeName.c_str(), pid,
+            ListSort::PriorityString(actual), ListSort::PriorityString(priorityClass));
+    } else {
+        auto* rm = App::Instance().GetRuleManager();
+        bool ruled = rm && rm->EvaluateProcess(exeName, windowTitle, exePath) != 0;
+        if (ruled) {
+            _snwprintf_s(status, _countof(status), _TRUNCATE,
+                L" %s (PID %u) set to %s - a rule matches and may override it",
+                exeName.c_str(), pid, ListSort::PriorityString(actual));
+        } else {
+            _snwprintf_s(status, _countof(status), _TRUNCATE,
+                L" %s (PID %u) set to %s",
+                exeName.c_str(), pid, ListSort::PriorityString(actual));
+        }
+    }
+    SendMessageW(m_hStatusBar, SB_SETTEXTW, 0, (LPARAM)status);
+
+    PopulateProcessList();
+}
+
+void MainWindow::DoEndProcess() {
+    int sel = ListView_GetNextItem(m_hListProcesses, -1, LVNI_SELECTED);
+    if (sel < 0 || sel >= (int)m_processEntries.size()) return;
+
+    DWORD pid = m_processEntries[sel].pid;
+    std::wstring name = m_processEntries[sel].exeName;
+
+    wchar_t prompt[512];
+    _snwprintf_s(prompt, _countof(prompt), _TRUNCATE,
+        L"End %s (PID %u)?\n\nUnsaved work in this process will be lost.",
+        name.c_str(), pid);
+    if (MessageBoxW(m_hWnd, prompt, L"AppBooster - End Process",
+                    MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
+        return;
+    }
+
+    HANDLE hProc = OpenProcess(PROCESS_TERMINATE, FALSE, pid);
+    if (!hProc || !TerminateProcess(hProc, 1)) {
+        DWORD err = GetLastError();
+        if (hProc) CloseHandle(hProc);
+        wchar_t msg[320];
+        _snwprintf_s(msg, _countof(msg), _TRUNCATE,
+            L"Could not end %s (PID %u): error %u.\n\n"
+            L"Protected system processes cannot be terminated.",
+            name.c_str(), pid, err);
+        MessageBoxW(m_hWnd, msg, L"AppBooster", MB_OK | MB_ICONERROR);
+        return;
+    }
+    CloseHandle(hProc);
+
+    LOG_INFO(L"Terminated %s (PID %u)", name.c_str(), pid);
+
+    wchar_t status[256];
+    _snwprintf_s(status, _countof(status), _TRUNCATE,
+        L" Ended %s (PID %u)", name.c_str(), pid);
+    SendMessageW(m_hStatusBar, SB_SETTEXTW, 0, (LPARAM)status);
+
+    PopulateProcessList();
 }
 
 void MainWindow::LayoutControls() {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "appbooster/ProcessEntry.h"
+#include "appbooster/ThemedMenu.h"
 
 #include <Windows.h>
 #include <commctrl.h>
@@ -43,7 +44,14 @@ private:
     void OnDpiChanged(UINT dpi, const RECT* pRect);
     void OnClose();
     void OnDrawItem(DRAWITEMSTRUCT* pDIS);
+    void OnMeasureItem(MEASUREITEMSTRUCT* mis);
     LRESULT OnCtlColor(HDC hdc, HWND hCtl);
+
+    // Process actions
+    void ShowProcessContextMenu(POINT screenPt);
+    void DoSetProcessPriority(DWORD priorityClass);
+    void DoEndProcess();
+    ThemedMenuColors MenuColors() const;
 
     // Rule actions
     void DoAddRule();
@@ -150,6 +158,10 @@ private:
     void SetSortArrow(HWND hLV, int col, bool ascending);
 
     std::vector<ProcessEntry> m_processEntries;
+
+    // Set only while a context menu is being tracked
+    ThemedMenu* m_activeMenu = nullptr;
+    ThemedMenu* m_activeSubMenu = nullptr;
 
     static constexpr wchar_t WINDOW_CLASS[] = L"AppBoosterMainWindow";
 };
