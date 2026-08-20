@@ -30,6 +30,7 @@ set(APPBOOSTER_SOURCES
     src/ProcessMonitor.cpp
     src/PriorityEnforcer.cpp
     src/ListSort.cpp
+    src/ThemedMenu.cpp
 )
 
 set(APPBOOSTER_HEADERS
@@ -45,6 +46,7 @@ set(APPBOOSTER_HEADERS
     include/appbooster/PriorityEnforcer.h
     include/appbooster/ProcessEntry.h
     include/appbooster/ListSort.h
+    include/appbooster/ThemedMenu.h
 )
 
 add_executable(AppBooster WIN32
